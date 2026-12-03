@@ -1,8 +1,10 @@
-// Paste your Firebase web app config here (Firebase console > Project settings > Your apps > Web app > Config).
-// Until it is filled in, PitCrew runs in DEMO MODE: data stays on this one phone.
+// PitCrew's Firebase project (pitcrew-78e1b). This web config is public by design;
+// the Firestore security rules are what protect the team data.
 window.PITCREW_FIREBASE = {
-  apiKey: "PASTE_API_KEY",
-  authDomain: "PASTE_PROJECT_ID.firebaseapp.com",
-  projectId: "PASTE_PROJECT_ID",
-  appId: "PASTE_APP_ID"
+  apiKey: "AIzaSyBPTKkP2ENQRA9f0FaLIG2yXKbOMRJmkPI",
+  authDomain: "pitcrew-78e1b.firebaseapp.com",
+  projectId: "pitcrew-78e1b",
+  storageBucket: "pitcrew-78e1b.firebasestorage.app",
+  messagingSenderId: "556675943190",
+  appId: "1:556675943190:web:9d69f4e1a7ecaae0c41e37"
 };

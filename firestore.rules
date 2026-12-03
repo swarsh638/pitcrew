@@ -13,7 +13,9 @@ service cloud.firestore {
 
       match /members/{uid} {
         allow read: if isMember(team);
-        allow create, update: if request.auth != null && request.auth.uid == uid;
+        allow create: if request.auth != null && request.auth.uid == uid;
+        // any teammate can update (captain promotes co-captains, members edit their own role)
+        allow update: if isMember(team);
       }
 
       // tasks, messages, proofs: only team members.
