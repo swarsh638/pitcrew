@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Track Designer · PitCrew</title>
+<style>
+:root{--bg:#0A0A0B;--s1:#141416;--s2:#1F1F23;--line:rgba(212,175,106,.18);--ink:#F5F1E8;--mute:#9C968A;--gold:#D4AF6A}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:16px}a{color:var(--gold);text-decoration:none;font-weight:600}
+h1{font:700 26px/1.1 Georgia,serif;margin:10px 0 2px}.eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--gold);font-weight:700;margin-top:10px}
+.sub{color:var(--mute);margin:4px 0 12px}.card{background:var(--s1);border:1px solid var(--line);border-radius:18px;padding:12px}
+canvas{width:100%;display:block;border-radius:12px;background:#fff;touch-action:none;cursor:crosshair}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button{font:600 14px system-ui;border:1px solid var(--line);background:var(--s2);color:var(--ink);border-radius:12px;padding:10px 14px;cursor:pointer}
+button.main{background:var(--gold);color:#0A0A0B;border-color:var(--gold)}
+.small{font-size:12px;color:var(--mute)}input[type=range]{width:100%;accent-color:var(--gold)}
+label{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:12px}label b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a href="./">‹ Back to PitCrew</a>
+  <div class="eyebrow">PitCrew tools</div>
+  <h1>Track Designer</h1>
+  <p class="sub">Tap the sheet to add corners in driving order. Drag a corner to move it. The track closes back to the first point by itself.</p>
+  <div class="card">
+    <canvas id="cv" width="1200" height="600"></canvas>
+    <label>Selected corner radius <b id="rv">–</b></label>
+    <input id="rad" type="range" min="0.015" max="0.5" step="0.005" disabled>
+    <div class="small">Small radius = sharp 90° corner (zigzag). Big radius = smooth curve. Sheet is 2.4 m × 1.2 m (8 × 4 ft), grid every 10 cm.</div>
+    <div class="row">
+      <button id="undo">↶ Undo</button><button id="del">Delete corner</button><button id="clear">Clear</button><button id="prac">Load practice track</button>
+    </div>
+    <div class="row">
+      <button class="main" id="save">Save &amp; test in simulator</button>
+    </div>
+    <p class="small" id="info"></p>
+  </div>
+</div>
+<script>
+(() => {
+const W = 2.4, H = 1.2, cv = document.getElementById('cv'), g = cv.getContext('2d'), S = cv.width / W;
+const PRACTICE = [[0.25,0.20,0.15],[1.70,0.20,0.35],[2.20,0.55,0.30],[2.15,1.00,0.12],[1.85,1.00,0.015],[1.85,0.75,0.015],[1.60,0.75,0.015],[1.60,1.00,0.015],[1.35,1.00,0.015],[1.35,0.75,0.015],[1.10,0.75,0.18],[0.85,1.00,0.18],[0.55,0.70,0.18],[0.25,1.00,0.14],[0.12,0.60,0.15]];
+let V; try { V = JSON.parse(localStorage.getItem('pc_track') || 'null'); } catch {} if (!Array.isArray(V)) V = [];
+let sel = -1, drag = false, hist = [];
+const snap = () => hist.push(JSON.stringify(V)), X = x => x * S, Y = y => cv.height - y * S;
+function toM(e) { const r = cv.getBoundingClientRect(); return [Math.max(0.03, Math.min(W - 0.03, (e.clientX - r.left) / r.width * W)), Math.max(0.03, Math.min(H - 0.03, H - (e.clientY - r.top) / r.height * H))]; }
+function path() {
+  const n = V.length, out = []; if (n < 3) return out;
+  for (let i = 0; i < n; i++) {
+    const P = V[(i - 1 + n) % n], C = V[i], N = V[(i + 1) % n];
+    const a = [P[0] - C[0], P[1] - C[1]], b = [N[0] - C[0], N[1] - C[1]], la = Math.hypot(...a) || 1e-6, lb = Math.hypot(...b) || 1e-6;
+    const ua = [a[0] / la, a[1] / la], ub = [b[0] / lb, b[1] / lb], th = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1])));
+    let d = th > 0.01 ? C[2] / Math.tan(th / 2) : 0; d = Math.min(d, la * 0.48, lb * 0.48);
+    const s = [C[0] + ua[0] * d, C[1] + ua[1] * d], e = [C[0] + ub[0] * d, C[1] + ub[1] * d];
+    for (let t = 0; t <= 1.0001; t += 0.05) { const u = 1 - t; out.push([u * u * s[0] + 2 * u * t * C[0] + t * t * e[0], u * u * s[1] + 2 * u * t * C[1] + t * t * e[1]]); }
+  }
+  return out;
+}
+function draw() {
+  g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  g.strokeStyle = '#eee'; g.lineWidth = 1;
+  for (let x = 0; x <= W + 1e-6; x += 0.1) { g.beginPath(); g.moveTo(X(x), 0); g.lineTo(X(x), cv.height); g.stroke(); }
+  for (let y = 0; y <= H + 1e-6; y += 0.1) { g.beginPath(); g.moveTo(0, Y(y)); g.lineTo(cv.width, Y(y)); g.stroke(); }
+  const p = path();
+  if (p.length) { g.strokeStyle = '#111'; g.lineWidth = 0.025 * S; g.lineJoin = 'round'; g.lineCap = 'round'; g.beginPath(); p.forEach((q, i) => i ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1]))); g.closePath(); g.stroke(); }
+  if (V.length) { g.setLineDash([6, 6]); g.strokeStyle = 'rgba(212,175,106,.6)'; g.lineWidth = 2; g.beginPath(); V.forEach((v, i) => i ? g.lineTo(X(v[0]), Y(v[1])) : g.moveTo(X(v[0]), Y(v[1]))); if (V.length > 2) g.closePath(); g.stroke(); g.setLineDash([]); }
+  V.forEach((v, i) => { g.fillStyle = i === sel ? '#D4AF6A' : i === 0 ? '#5FB38A' : '#0A0A0B'; g.beginPath(); g.arc(X(v[0]), Y(v[1]), i === sel ? 13 : 9, 0, 7); g.fill();
+    g.fillStyle = '#fff'; g.font = 'bold 11px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i + 1, X(v[0]), Y(v[1])); });
+  let len = 0; for (let i = 1; i < p.length; i++) len += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); if (p.length) len += Math.hypot(p[0][0] - p[p.length - 1][0], p[0][1] - p[p.length - 1][1]);
+  document.getElementById('info').textContent = V.length < 3 ? `Add at least 3 corners (${V.length} so far). Green = start.` : `${V.length} corners · lap length about ${len.toFixed(2)} m · tape needed about ${Math.ceil(len * 1.15)} m`;
+  const r = document.getElementById('rad'); r.disabled = sel < 0; if (sel >= 0) { r.value = V[sel][2]; document.getElementById('rv').textContent = (V[sel][2] * 100).toFixed(1) + ' cm'; } else document.getElementById('rv').textContent = '–';
+}
+cv.addEventListener('pointerdown', e => {
+  const [x, y] = toM(e); let hit = -1;
+  V.forEach((v, i) => { if (Math.hypot(v[0] - x, v[1] - y) < 0.05) hit = i; });
+  snap();
+  if (hit >= 0) { sel = hit; drag = true; cv.setPointerCapture(e.pointerId); }
+  else { V.push([+x.toFixed(3), +y.toFixed(3), 0.15]); sel = V.length - 1; }
+  draw();
+});
+cv.addEventListener('pointermove', e => { if (!drag || sel < 0) return; const [x, y] = toM(e); V[sel][0] = +x.toFixed(3); V[sel][1] = +y.toFixed(3); draw(); });
+cv.addEventListener('pointerup', () => { drag = false; });
+document.getElementById('rad').oninput = e => { if (sel >= 0) { V[sel][2] = +e.target.value; draw(); } };
+document.getElementById('undo').onclick = () => { if (hist.length) { V = JSON.parse(hist.pop()); sel = -1; draw(); } };
+document.getElementById('del').onclick = () => { if (sel >= 0) { snap(); V.splice(sel, 1); sel = -1; draw(); } };
+document.getElementById('clear').onclick = () => { snap(); V = []; sel = -1; draw(); };
+document.getElementById('prac').onclick = () => { snap(); V = JSON.parse(JSON.stringify(PRACTICE)); sel = -1; draw(); };
+document.getElementById('save').onclick = () => { if (V.length < 3) { document.getElementById('info').textContent = 'Add at least 3 corners first.'; return; } try { localStorage.setItem('pc_track', JSON.stringify(V)); } catch {} location.href = './sim.html?track=custom'; };
+draw();
+})();
+</script>
+</body>
+</html>

@@ -42,6 +42,7 @@ input[type=range]{width:100%;accent-color:var(--gold)}
   <a href="./" style="color:var(--gold);text-decoration:none;font-weight:600">‹ Back to PitCrew</a>
   <div class="eyebrow" style="margin-top:10px">Team PitCrew · Fastest Line Follower</div>
   <h1>PID Simulator</h1>
+  <div class="row" style="margin:8px 0 6px"><a href="./sim.html" style="text-decoration:none"><button class="trk" id="tPr">Practice track</button></a><a href="./sim.html?track=custom" style="text-decoration:none"><button class="trk" id="tMy">My track</button></a><a href="./track.html" style="text-decoration:none"><button>✏️ Edit my track</button></a></div>
   <p class="sub">Same logic as your robot code: QTR-8RC style sensor bar, TB6612 PWM, N20 motors. Tune the sliders and watch it lap the practice track.</p>
   <div class="grid">
     <div class="card">
@@ -93,11 +94,13 @@ input[type=range]{width:100%;accent-color:var(--gold)}
 (() => {
 // ---------- track (metres, on a 2.4 x 1.2 m flex sheet) ----------
 const SHEET_W = 2.4, SHEET_H = 1.2, LINE_W = 0.025;
-const V = [ // [x, y, corner radius]
+let V = [ // [x, y, corner radius]
   [0.25,0.20,0.15],[1.70,0.20,0.35],[2.20,0.55,0.30],[2.15,1.00,0.12],
   [1.85,1.00,0.015],[1.85,0.75,0.015],[1.60,0.75,0.015],[1.60,1.00,0.015],[1.35,1.00,0.015],[1.35,0.75,0.015],
   [1.10,0.75,0.18],[0.85,1.00,0.18],[0.55,0.70,0.18],[0.25,1.00,0.14],[0.12,0.60,0.15]
 ];
+const CUSTOM = new URLSearchParams(location.search).get('track') === 'custom';
+try { const t = JSON.parse(localStorage.getItem('pc_track') || 'null'); if (CUSTOM && Array.isArray(t) && t.length >= 3) V = t; } catch {}
 function buildTrack() {
   const pts = [], n = V.length, step = 0.002;
   const corner = i => {
@@ -257,6 +260,7 @@ goBtn.onclick = () => { if (running) { running = false; goBtn.textContent = 'Sta
 document.getElementById('reset').onclick = () => { running = false; goBtn.textContent = 'Start'; laps = 0; reset(); };
 document.getElementById('slow').onclick = e => { slow = !slow; e.target.classList.toggle('on', slow); };
 document.getElementById('trail').onclick = e => { trailOn = !trailOn; trail = []; e.target.classList.toggle('on', trailOn); };
+document.getElementById(CUSTOM ? 'tMy' : 'tPr').classList.add('on');
 syncUI(); reset(); requestAnimationFrame(frame);
 })();
 </script>
