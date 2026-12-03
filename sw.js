@@ -1,6 +1,6 @@
 // PitCrew service worker: offline app shell + notification taps.
-const CACHE = 'pitcrew-v3';
-const SHELL = ['./', './index.html', './firebase-config.js', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const CACHE = 'pitcrew-v4';
+const SHELL = ['./', './index.html', './sim.html', './firebase-config.js', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
