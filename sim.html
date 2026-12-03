@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Line Follower PID Simulator</title>
+<style>
+:root{--bg:#0A0A0B;--s1:#141416;--s2:#1F1F23;--line:rgba(212,175,106,.18);--ink:#F5F1E8;--mute:#9C968A;--gold:#D4AF6A;--green:#5FB38A;--red:#D9695F}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:16px}
+h1{font:700 26px/1.1 Georgia,serif;margin:4px 0 2px}
+.eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--gold);font-weight:700}
+.sub{color:var(--mute);margin:0 0 14px}
+.grid{display:grid;grid-template-columns:1fr 330px;gap:16px}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:18px;padding:14px}
+canvas{width:100%;display:block;border-radius:12px;background:#fff;touch-action:none}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+.stat{background:var(--s2);border-radius:12px;padding:8px 10px}
+.stat b{display:block;font:700 18px Georgia,serif;color:var(--gold)}
+.stat span{font-size:11px;color:var(--mute)}
+.status{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--s2);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{font:600 14px system-ui;border:1px solid var(--line);background:var(--s2);color:var(--ink);border-radius:12px;padding:10px 14px;cursor:pointer}
+button.main{background:var(--gold);color:#0A0A0B;border-color:var(--gold)}
+button.on{border-color:var(--gold);color:var(--gold)}
+.ctl{margin:12px 0}
+.ctl label{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+.ctl label b{color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--gold)}
+.cmd{font:13px ui-monospace,Consolas,monospace;background:#0F0F11;border:1px dashed rgba(212,175,106,.4);border-radius:12px;padding:10px;white-space:pre;color:var(--gold2,#F0DDB0)}
+.small{font-size:12px;color:var(--mute)}
+#graph{height:90px;background:#0F0F11;margin-top:10px}
+.tips li{margin:4px 0}
+.sensors{display:flex;gap:4px;justify-content:center;margin-top:10px}
+.sensors i{width:22px;height:22px;border-radius:6px;background:#2a2a2e;border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a href="./" style="color:var(--gold);text-decoration:none;font-weight:600">‹ Back to PitCrew</a>
+  <div class="eyebrow" style="margin-top:10px">Team PitCrew · Fastest Line Follower</div>
+  <h1>PID Simulator</h1>
+  <p class="sub">Same logic as your robot code: QTR-8RC style sensor bar, TB6612 PWM, N20 motors. Tune the sliders and watch it lap the practice track.</p>
+  <div class="grid">
+    <div class="card">
+      <canvas id="cv" width="1200" height="600"></canvas>
+      <div class="sensors" id="sens"></div>
+      <div class="stats">
+        <div class="stat"><b id="tLap">0.00</b><span>lap time (s)</span></div>
+        <div class="stat"><b id="tBest">–</b><span>best lap (s)</span></div>
+        <div class="stat"><b id="nLaps">0</b><span>clean laps</span></div>
+        <div class="stat"><b id="vNow">0.00</b><span>speed (m/s)</span></div>
+      </div>
+      <div class="status" id="status">Press Start.</div>
+      <canvas id="graph" width="1200" height="180"></canvas>
+      <div class="small">Gold graph: line error (−3500 … +3500) over the last 3 seconds. Flat near the middle = smooth tracking.</div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <button class="main" id="go">Start</button>
+        <button id="reset">Reset</button>
+        <button id="slow">Slow-mo</button>
+        <button id="trail" class="on">Trail</button>
+      </div>
+      <div class="ctl"><label>Kp (steer strength) <b id="vKp"></b></label><input id="Kp" type="range" min="0" max="0.3" step="0.002"></div>
+      <div class="ctl"><label>Kd (anti-wobble) <b id="vKd"></b></label><input id="Kd" type="range" min="0" max="4" step="0.05"></div>
+      <div class="ctl"><label>Base speed (PWM 0–255) <b id="vBase"></b></label><input id="Base" type="range" min="40" max="255" step="5"></div>
+      <div class="ctl"><label>Max speed (PWM) <b id="vMax"></b></label><input id="Max" type="range" min="80" max="255" step="5"></div>
+      <div class="ctl"><label>Motor top speed (m/s at PWM 255) <b id="vTop"></b></label><input id="Top" type="range" min="0.6" max="3" step="0.05"></div>
+      <div class="ctl"><label>Tyre grip (lower = slides off curves) <b id="vGrip"></b></label><input id="Grip" type="range" min="3" max="14" step="0.5"></div>
+      <div class="small" style="margin-bottom:6px">Presets</div>
+      <div class="row" style="margin-bottom:12px">
+        <button data-p="0.04,0.4,110">Slow &amp; safe</button>
+        <button data-p="0.25,0,150">No Kd (wobbly)</button>
+        <button data-p="0.06,0.8,140">Good start</button>
+        <button data-p="0.09,1.8,200">Fast</button>
+        <button data-p="0.13,2.6,255">Max attack</button>
+      </div>
+      <div class="small" style="margin-bottom:6px">Type these in the robot's Serial Monitor:</div>
+      <div class="cmd" id="cmd"></div>
+      <ol class="tips small">
+        <li>Try <b>No Kd</b>: watch the gold graph swing up and down = wobble. Add Kd and it flattens.</li>
+        <li>Too much Kp = it zigzags. Raise Kd until it calms down.</li>
+        <li>Get 3 clean laps, then add speed 20 at a time, adding Kd as you go.</li>
+        <li>Real robots differ: use these as starting values, then tune on the real track.</li>
+      </ol>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+// ---------- track (metres, on a 2.4 x 1.2 m flex sheet) ----------
+const SHEET_W = 2.4, SHEET_H = 1.2, LINE_W = 0.025;
+const V = [ // [x, y, corner radius]
+  [0.25,0.20,0.15],[1.70,0.20,0.35],[2.20,0.55,0.30],[2.15,1.00,0.12],
+  [1.85,1.00,0.015],[1.85,0.75,0.015],[1.60,0.75,0.015],[1.60,1.00,0.015],[1.35,1.00,0.015],[1.35,0.75,0.015],
+  [1.10,0.75,0.18],[0.85,1.00,0.18],[0.55,0.70,0.18],[0.25,1.00,0.14],[0.12,0.60,0.15]
+];
+function buildTrack() {
+  const pts = [], n = V.length, step = 0.002;
+  const corner = i => {
+    const P = V[(i - 1 + n) % n], C = V[i], N = V[(i + 1) % n];
+    const a = [P[0] - C[0], P[1] - C[1]], b = [N[0] - C[0], N[1] - C[1]];
+    const la = Math.hypot(...a), lb = Math.hypot(...b);
+    const ua = [a[0] / la, a[1] / la], ub = [b[0] / lb, b[1] / lb];
+    const th = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1])));
+    let d = C[2] / Math.tan(th / 2); d = Math.min(d, la * 0.48, lb * 0.48);
+    return {s: [C[0] + ua[0] * d, C[1] + ua[1] * d], c: [C[0], C[1]], e: [C[0] + ub[0] * d, C[1] + ub[1] * d]};
+  };
+  const cs = V.map((_, i) => corner(i));
+  const push = (x, y) => { const L = pts[pts.length - 1]; if (!L || Math.hypot(x - L[0], y - L[1]) > step * 0.5) pts.push([x, y]); };
+  for (let i = 0; i < n; i++) {
+    const k = cs[i], m = cs[(i + 1) % n];
+    for (let t = 0; t <= 1; t += 0.01) { const u = 1 - t; push(u * u * k.s[0] + 2 * u * t * k.c[0] + t * t * k.e[0], u * u * k.s[1] + 2 * u * t * k.c[1] + t * t * k.e[1]); }
+    const L = Math.hypot(m.s[0] - k.e[0], m.s[1] - k.e[1]), steps = Math.max(1, Math.round(L / step));
+    for (let j = 1; j <= steps; j++) push(k.e[0] + (m.s[0] - k.e[0]) * j / steps, k.e[1] + (m.s[1] - k.e[1]) * j / steps);
+  }
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return {pts, cum, len: cum[cum.length - 1] + Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1])};
+}
+const T = buildTrack(), NP = T.pts.length;
+function nearest(x, y, hint, win) {
+  let best = 1e9, bi = hint;
+  for (let k = -win; k <= win; k++) {
+    const i = ((hint + k) % NP + NP) % NP, p = T.pts[i], d = (p[0] - x) ** 2 + (p[1] - y) ** 2;
+    if (d < best) { best = d; bi = i; }
+  }
+  return {i: bi, d: Math.sqrt(best)};
+}
+
+// ---------- robot ----------
+const WHEELBASE = 0.085, SENSOR_AHEAD = 0.075, SENSOR_PITCH = 0.0095, TAU = 0.045;
+const P = {Kp: 0.06, Kd: 0.8, Base: 140, Max: 255, Top: 1.6, Grip: 8};
+let R, running = false, slow = false, trailOn = true, trail = [], errHist = [], best = null, laps = 0;
+function reset() {
+  const a = T.pts[0], b = T.pts[10];
+  R = {x: a[0], y: a[1], th: Math.atan2(b[1] - a[1], b[0] - a[0]), vl: 0, vr: 0, lastErr: 0, lastSide: 0, lostMs: 0,
+       idx: 0, prog: 0, lapT: 0, ctlT: 0, cmdL: 0, cmdR: 0, vals: new Array(8).fill(0), state: 'ready', err: 0, crashed: false};
+  trail = []; errHist = [];
+  setStatus('Ready. Press Start.', '');
+}
+function readSensors() {
+  let sumW = 0, sum = 0, on = false;
+  for (let s = 0; s < 8; s++) {
+    const lat = (3.5 - s) * SENSOR_PITCH; // sensor 0 = left
+    const sx = R.x + Math.cos(R.th) * SENSOR_AHEAD - Math.sin(R.th) * lat;
+    const sy = R.y + Math.sin(R.th) * SENSOR_AHEAD + Math.cos(R.th) * lat;
+    const d = nearest(sx, sy, R.idx, 120).d;
+    const v = d <= 0.011 ? 1000 : d >= 0.0155 ? 0 : Math.round(1000 * (0.0155 - d) / 0.0045);
+    R.vals[s] = v;
+    if (v > 200) on = true;
+    if (v > 50) { sum += v * s * 1000; sumW += v; }
+  }
+  if (!on) return null;
+  return sum / sumW; // 0..7000 like Pololu readLineBlack
+}
+function control(dt) { // same algorithm as fast_line_follower.ino
+  const pos = readSensors();
+  if (pos === null) {
+    R.lostMs += dt * 1000;
+    if (R.lostMs > 600) { crash('Lost the line for 0.6 s – stopped. Too fast for the curve, or Kp too low.'); return; }
+    const m = P.Max * 0.7;
+    if (R.lastSide < 0) { R.cmdL = -80; R.cmdR = m; } else { R.cmdL = m; R.cmdR = -80; }
+    return;
+  }
+  R.lostMs = 0;
+  const err = pos - 3500; R.err = err;
+  if (err < -1000) R.lastSide = -1; else if (err > 1000) R.lastSide = 1;
+  const corr = P.Kp * err + P.Kd * (err - R.lastErr); R.lastErr = err;
+  const sp = P.Base - Math.abs(err) / 3500 * P.Base * 0.35;
+  R.cmdL = Math.max(-P.Max, Math.min(P.Max, sp + corr));
+  R.cmdR = Math.max(-P.Max, Math.min(P.Max, sp - corr));
+}
+function crash(msg) { R.state = 'stopped'; R.crashed = true; running = false; R.cmdL = R.cmdR = 0; laps = 0; setStatus('❌ ' + msg, 'red'); goBtn.textContent = 'Start'; }
+function physics(dt) {
+  const tl = R.cmdL / 255 * P.Top, tr = R.cmdR / 255 * P.Top, k = Math.min(1, dt / TAU);
+  R.vl += (tl - R.vl) * k; R.vr += (tr - R.vr) * k;
+  const v = (R.vl + R.vr) / 2; let w = (R.vr - R.vl) / WHEELBASE; // vr>vl turns left (CCW, y up)
+  let slip = 0;
+  if (Math.abs(v * w) > P.Grip) { const wMax = P.Grip / Math.max(0.05, Math.abs(v)); slip = (Math.abs(w) - wMax) * Math.sign(w); w = Math.sign(w) * wMax; }
+  R.th += w * dt;
+  R.x += Math.cos(R.th) * v * dt + (-Math.sin(R.th)) * slip * 0.004 * dt * v;
+  R.y += Math.sin(R.th) * v * dt + Math.cos(R.th) * slip * 0.004 * dt * v;
+  const nb = nearest(R.x, R.y, R.idx, 80);
+  let di = nb.i - R.idx; if (di < -NP / 2) di += NP; if (di > NP / 2) di -= NP;
+  R.idx = nb.i; R.prog += di;
+  if (nb.d > 0.06) crash('Left the track (more than 6 cm off the line). Too fast for that curve, or Kp/Kd wrong.');
+  if (R.x < -0.05 || R.y < -0.05 || R.x > SHEET_W + 0.05 || R.y > SHEET_H + 0.05) crash('Drove off the sheet.');
+  if (R.prog >= NP) { // lap done
+    R.prog -= NP; laps++;
+    if (best === null || R.lapT < best) best = R.lapT;
+    setStatus(`✅ Clean lap: ${R.lapT.toFixed(2)} s${R.lapT === best ? ' – new best!' : ''}`, 'green');
+    R.lapT = 0;
+  }
+}
+// ---------- loop ----------
+let last = performance.now();
+function frame(now) {
+  let real = Math.min(0.05, (now - last) / 1000); last = now;
+  if (running) {
+    const simT = real * (slow ? 0.25 : 1), h = 0.0005, ctlDt = 0.002;
+    for (let t = 0; t < simT && running; t += h) {
+      R.ctlT += h; if (R.ctlT >= ctlDt) { R.ctlT -= ctlDt; control(ctlDt); }
+      if (running) { physics(h); R.lapT += h; }
+    }
+    if (trailOn) { trail.push([R.x, R.y]); if (trail.length > 1500) trail.shift(); }
+    errHist.push(R.err); if (errHist.length > 180) errHist.shift();
+  }
+  draw(); requestAnimationFrame(frame);
+}
+// ---------- drawing ----------
+const cv = document.getElementById('cv'), g = cv.getContext('2d'), gr = document.getElementById('graph'), gg = gr.getContext('2d');
+const S = cv.width / SHEET_W, X = x => x * S, Y = y => cv.height - y * S;
+function draw() {
+  g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  g.strokeStyle = '#111'; g.lineWidth = LINE_W * S; g.lineJoin = 'round'; g.lineCap = 'round';
+  g.beginPath(); T.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.closePath(); g.stroke();
+  // start bar
+  const a = T.pts[0], b = T.pts[6], ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  g.save(); g.translate(X(a[0]), Y(a[1])); g.rotate(-ang); g.fillStyle = '#D4AF6A'; g.fillRect(-4, -0.09 * S, 8, 0.18 * S); g.restore();
+  if (trailOn && trail.length > 1) { g.strokeStyle = 'rgba(212,175,106,.85)'; g.lineWidth = 3; g.beginPath(); trail.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); }
+  // robot
+  g.save(); g.translate(X(R.x), Y(R.y)); g.rotate(-R.th);
+  g.fillStyle = 'rgba(10,10,11,.88)'; g.strokeStyle = '#D4AF6A'; g.lineWidth = 2;
+  g.beginPath(); g.roundRect(-0.03 * S, -0.05 * S, 0.11 * S, 0.1 * S, 8); g.fill(); g.stroke();
+  g.fillStyle = '#333'; g.fillRect(-0.012 * S, -0.058 * S, 0.024 * S, 0.012 * S); g.fillRect(-0.012 * S, 0.046 * S, 0.024 * S, 0.012 * S);
+  for (let s = 0; s < 8; s++) { const lat = (3.5 - s) * SENSOR_PITCH, v = R.vals[s]; g.fillStyle = v > 500 ? '#D9695F' : '#5FB38A'; g.beginPath(); g.arc(SENSOR_AHEAD * S, -lat * S, 4, 0, 7); g.fill(); }
+  g.restore();
+  // sensor chips
+  [...document.querySelectorAll('#sens i')].forEach((el, i) => { const v = R.vals[i]; el.style.background = `rgb(${30 + v * .18},${30 + v * .14},${30 + v * .08})`; el.title = v; });
+  // stats
+  document.getElementById('tLap').textContent = R.lapT.toFixed(2);
+  document.getElementById('tBest').textContent = best === null ? '–' : best.toFixed(2);
+  document.getElementById('nLaps').textContent = laps;
+  document.getElementById('vNow').textContent = ((R.vl + R.vr) / 2).toFixed(2);
+  // graph
+  gg.fillStyle = '#0F0F11'; gg.fillRect(0, 0, gr.width, gr.height);
+  gg.strokeStyle = 'rgba(212,175,106,.25)'; gg.beginPath(); gg.moveTo(0, gr.height / 2); gg.lineTo(gr.width, gr.height / 2); gg.stroke();
+  gg.strokeStyle = '#D4AF6A'; gg.lineWidth = 3; gg.beginPath();
+  errHist.forEach((e, i) => { const x = i / 180 * gr.width, y = gr.height / 2 - e / 3500 * (gr.height / 2 - 6); i ? gg.lineTo(x, y) : gg.moveTo(x, y); }); gg.stroke();
+}
+// ---------- UI ----------
+const sens = document.getElementById('sens'); for (let i = 0; i < 8; i++) sens.appendChild(document.createElement('i'));
+const goBtn = document.getElementById('go'), statusEl = document.getElementById('status');
+function setStatus(t, c) { statusEl.textContent = t; statusEl.style.color = c === 'green' ? 'var(--green)' : c === 'red' ? 'var(--red)' : 'var(--ink)'; }
+const fmt = {Kp: v => (+v).toFixed(3), Kd: v => (+v).toFixed(2), Base: v => v, Max: v => v, Top: v => (+v).toFixed(2), Grip: v => (+v).toFixed(1)};
+function syncUI() {
+  for (const k in P) { const el = document.getElementById(k); el.value = P[k]; document.getElementById('v' + k).textContent = fmt[k](P[k]); }
+  document.getElementById('cmd').textContent = `p ${P.Kp.toFixed(3)}\nd ${P.Kd.toFixed(2)}\ns ${P.Base}\nm ${P.Max}`;
+}
+for (const k in P) document.getElementById(k).addEventListener('input', e => { P[k] = +e.target.value; laps = 0; syncUI(); });
+document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { const [kp, kd, base] = b.dataset.p.split(',').map(Number); Object.assign(P, {Kp: kp, Kd: kd, Base: base}); syncUI(); laps = 0; best = null; reset(); start(); });
+function start() { if (R.crashed) reset(); running = true; R.state = 'run'; goBtn.textContent = 'Pause'; setStatus('Running…', ''); }
+goBtn.onclick = () => { if (running) { running = false; goBtn.textContent = 'Start'; setStatus('Paused.', ''); } else start(); };
+document.getElementById('reset').onclick = () => { running = false; goBtn.textContent = 'Start'; laps = 0; reset(); };
+document.getElementById('slow').onclick = e => { slow = !slow; e.target.classList.toggle('on', slow); };
+document.getElementById('trail').onclick = e => { trailOn = !trailOn; trail = []; e.target.classList.toggle('on', trailOn); };
+syncUI(); reset(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
