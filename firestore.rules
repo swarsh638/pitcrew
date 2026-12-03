@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isMember(team) {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/teams/$(team)/members/$(request.auth.uid));
+    }
+
+    match /teams/{team} {
+      // Anyone signed in can check a code exists and create a team.
+      allow read, create: if request.auth != null;
+      allow update: if isMember(team);
+
+      match /members/{uid} {
+        allow read: if isMember(team);
+        allow create, update: if request.auth != null && request.auth.uid == uid;
+      }
+
+      // tasks, messages, proofs: only team members.
+      match /{collection}/{doc} {
+        allow read, write: if isMember(team);
+      }
+    }
+  }
+}
