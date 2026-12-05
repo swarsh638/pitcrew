@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Photo Auto-Tune · PitCrew</title>
+<meta name="theme-color" content="#0A0A0B">
+<style>
+:root{--bg:#0A0A0B;--s1:#141416;--s2:#1F1F23;--line:rgba(212,175,106,.18);--ink:#F5F1E8;--mute:#9C968A;--gold:#D4AF6A;--green:#5FBF8A;--red:#E06C5F}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:16px 16px 60px}a{color:var(--gold);text-decoration:none;font-weight:600}
+h1{font:700 26px/1.1 Georgia,serif;margin:10px 0 2px}h2{font:700 19px/1.2 Georgia,serif;margin:0 0 6px}
+.eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--gold);font-weight:700;margin-top:10px}
+.sub{color:var(--mute);margin:4px 0 14px}.card{background:var(--s1);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:14px}
+.step{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--gold);color:#0A0A0B;font-weight:800;font-size:13px;margin-right:8px}
+canvas{width:100%;display:block;border-radius:12px;background:#222;touch-action:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+button,.btn{font:600 14px system-ui;border:1px solid var(--line);background:var(--s2);color:var(--ink);border-radius:12px;padding:10px 14px;cursor:pointer}
+button.main,.btn.main{background:var(--gold);color:#0A0A0B;border-color:var(--gold)}button:disabled{opacity:.45;cursor:default}
+.small{font-size:12.5px;color:var(--mute)}.hide{display:none!important}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mute);flex:1;min-width:120px}
+input[type=number]{background:var(--s2);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:9px 10px;font:600 15px system-ui;width:100%}
+input[type=range]{width:100%;accent-color:var(--gold)}
+.bar{height:10px;border-radius:6px;background:var(--s2);overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .2s}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:10px}
+.stat{background:var(--s2);border-radius:12px;padding:10px}.stat b{display:block;font:700 22px Georgia,serif;color:var(--gold)}.stat span{font-size:11.5px;color:var(--mute)}
+pre{background:#000;border:1px solid var(--line);border-radius:12px;padding:12px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#E8E2D0;overflow:auto;margin:10px 0 0;white-space:pre}
+.msg{margin-top:10px;font-weight:600}.ok{color:var(--green)}.bad{color:var(--red)}
+ul{margin:6px 0 0 18px;padding:0;color:var(--mute);font-size:13px}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a href="./">‹ Back to PitCrew</a>
+  <div class="eyebrow">PitCrew tools</div>
+  <h1>Photo Auto-Tune</h1>
+  <p class="sub">Snap the track from above. PitCrew traces the line, then races a virtual copy of your robot hundreds of times to find the fastest PID settings that still finish safely.</p>
+
+  <!-- STEP 1 -->
+  <div class="card" id="c1">
+    <h2><span class="step">1</span>Photo of the track</h2>
+    <ul>
+      <li>Shoot from as high and straight above as you can (stand on a chair).</li>
+      <li>The whole track must be in the picture, in good light, without shadows.</li>
+    </ul>
+    <div class="row">
+      <label class="btn main" for="file">📷 Take / choose photo</label>
+      <input type="file" id="file" accept="image/*">
+      <button id="demo">Try a demo track</button>
+    </div>
+  </div>
+
+  <!-- STEP 2 -->
+  <div class="card hide" id="c2">
+    <h2><span class="step">2</span>Mark the track sheet</h2>
+    <p class="small" id="tapHint">Tap the <b>4 corners</b> of the track sheet (any order). This fixes the camera angle. If the photo is already cropped to the sheet, tap “Use whole photo”.</p>
+    <canvas id="cvPhoto"></canvas>
+    <div class="row">
+      <label class="f">Sheet width (m)<input type="number" id="sw" value="2.4" step="0.1" min="0.3" max="8"></label>
+      <label class="f">Sheet height (m)<input type="number" id="sh" value="1.2" step="0.1" min="0.3" max="8"></label>
+    </div>
+    <div class="row">
+      <button id="undoPt">↶ Undo corner</button>
+      <button id="whole">Use whole photo</button>
+      <button class="main" id="find" disabled>Find the line →</button>
+    </div>
+  </div>
+
+  <!-- STEP 3 -->
+  <div class="card hide" id="c3">
+    <h2><span class="step">3</span>Check the traced line</h2>
+    <p class="small">The gold line is what the virtual robot will follow. If it picked the wrong thing, tap on the racing line, or move the slider.</p>
+    <canvas id="cvTrack"></canvas>
+    <label class="f" style="margin-top:10px">Line detection sensitivity<input type="range" id="sens" min="0.12" max="0.6" step="0.01" value="0.3"></label>
+    <div class="msg" id="traceMsg"></div>
+    <div class="row"><button id="rev">⇄ Reverse driving direction</button><span class="small">Green dot = start, arrow = direction.</span></div>
+  </div>
+
+  <!-- STEP 4 -->
+  <div class="card hide" id="c4">
+    <h2><span class="step">4</span>Your robot</h2>
+    <div class="row">
+      <label class="f">Motor RPM (N20)<input type="number" id="rpm" value="1000" step="50" min="100" max="2000"></label>
+      <label class="f">Wheel diameter (mm)<input type="number" id="wd" value="34" step="1" min="15" max="70"></label>
+      <label class="f">Sensor ahead of axle (mm)<input type="number" id="sa" value="106" step="1" min="30" max="180"></label>
+    </div>
+    <div class="row"><button class="main" id="tune">⚡ Auto-tune PID</button><span class="small" id="tuneEta"></span></div>
+    <div class="bar hide" id="bar"><i></i></div>
+    <div class="small" id="prog"></div>
+  </div>
+
+  <!-- STEP 5 -->
+  <div class="card hide" id="c5">
+    <h2><span class="step">5</span>Your tuned settings</h2>
+    <div class="grid" id="stats"></div>
+    <canvas id="cvRun" style="margin-top:12px"></canvas>
+    <div class="row"><button id="replay">▶ Replay best lap</button><button id="copy" class="main">Copy for Serial Monitor</button></div>
+    <pre id="cmds"></pre>
+    <ul>
+      <li>Open Serial Monitor (115200, “Newline”), paste one line at a time, then <b>save</b>.</li>
+      <li>These are tuned for a safety margin (they also had to survive 20% less grip). Start here, then fine-tune on the real track.</li>
+      <li>If the real robot wobbles: lower kp a little or raise kd. If it runs wide in corners: raise curve or lower base.</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const PX = 0.004;                 // metres per pixel of the rectified track map (4 mm)
+let img = null, pts4 = [], map = null, mask = null, comp = null, chosenComp = -1, track = null, best = null;
+
+// ======================= STEP 1: load photo =======================
+$('file').onchange = e => { const f = e.target.files[0]; if (!f) return; const u = URL.createObjectURL(f); const im = new Image(); im.onload = () => loadImage(im); im.src = u; };
+$('demo').onclick = () => { const c = demoPhoto(); const im = new Image(); im.onload = () => { loadImage(im); pts4 = demoCorners; drawPhoto(); $('find').disabled = false; }; im.src = c; };
+
+function loadImage(im) {
+  const max = 1600, s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+  const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * s); c.height = Math.round(im.naturalHeight * s);
+  c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+  img = {c, w: c.width, h: c.height, data: c.getContext('2d').getImageData(0, 0, c.width, c.height).data};
+  pts4 = []; ['c2'].forEach(id => $(id).classList.remove('hide')); ['c3', 'c4', 'c5'].forEach(id => $(id).classList.add('hide'));
+  $('find').disabled = true; drawPhoto(); $('c2').scrollIntoView({behavior: 'smooth'});
+}
+
+// ======================= STEP 2: corners =======================
+const cvP = $('cvPhoto'), gP = cvP.getContext('2d');
+function drawPhoto() {
+  cvP.width = img.w; cvP.height = img.h; gP.drawImage(img.c, 0, 0);
+  const r = Math.max(6, img.w / 120);
+  if (pts4.length === 4) { const o = orderCorners(pts4); gP.beginPath(); o.forEach((p, i) => i ? gP.lineTo(p[0], p[1]) : gP.moveTo(p[0], p[1])); gP.closePath(); gP.strokeStyle = '#D4AF6A'; gP.lineWidth = r / 2; gP.stroke(); }
+  pts4.forEach(p => { gP.beginPath(); gP.arc(p[0], p[1], r, 0, 7); gP.fillStyle = '#D4AF6A'; gP.fill(); gP.lineWidth = r / 3; gP.strokeStyle = '#000'; gP.stroke(); });
+}
+cvP.addEventListener('pointerdown', e => {
+  if (!img || pts4.length >= 4) return;
+  const b = cvP.getBoundingClientRect(); pts4.push([(e.clientX - b.left) / b.width * img.w, (e.clientY - b.top) / b.height * img.h]);
+  drawPhoto(); $('find').disabled = pts4.length !== 4;
+});
+$('undoPt').onclick = () => { pts4.pop(); drawPhoto(); $('find').disabled = pts4.length !== 4; };
+$('whole').onclick = () => { pts4 = [[0, 0], [img.w, 0], [img.w, img.h], [0, img.h]]; drawPhoto(); $('find').disabled = false; };
+$('find').onclick = () => { rectify(); detect(); $('c3').classList.remove('hide'); $('c3').scrollIntoView({behavior: 'smooth'}); };
+
+function orderCorners(p) { // TL, TR, BR, BL
+  const s = p.map(q => q[0] + q[1]), d = p.map(q => q[0] - q[1]);
+  const tl = p[s.indexOf(Math.min(...s))], br = p[s.indexOf(Math.max(...s))], tr = p[d.indexOf(Math.max(...d))], bl = p[d.indexOf(Math.min(...d))];
+  return [tl, tr, br, bl];
+}
+// homography mapping unit square corners -> quad (dest pixel -> source pixel)
+function homography(src, dst) { // solve 8x8: dst = H * src
+  const A = [], B = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [u, v] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); B.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); B.push(v);
+  }
+  for (let c = 0; c < 8; c++) { // Gaussian elimination
+    let piv = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+    [A[c], A[piv]] = [A[piv], A[c]]; [B[c], B[piv]] = [B[piv], B[c]];
+    for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; B[r] -= f * B[c]; }
+  }
+  const h = B.map((b, i) => b / A[i][i]); h.push(1); return h;
+}
+
+// ======================= STEP 3: rectify + detect + trace =======================
+function rectify() {
+  const SW = +$('sw').value || 2.4, SH = +$('sh').value || 1.2;
+  const W = Math.round(SW / PX), H = Math.round(SH / PX), q = orderCorners(pts4);
+  const h = homography([[0, 0], [W, 0], [W, H], [0, H]], q);
+  const gray = new Float32Array(W * H), rgb = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const d = h[6] * x + h[7] * y + 1, sx = Math.round((h[0] * x + h[1] * y + h[2]) / d), sy = Math.round((h[3] * x + h[4] * y + h[5]) / d);
+    const o = (y * W + x) * 4;
+    if (sx < 0 || sy < 0 || sx >= img.w || sy >= img.h) { gray[y * W + x] = 255; rgb[o] = rgb[o + 1] = rgb[o + 2] = 40; rgb[o + 3] = 255; continue; }
+    const i = (sy * img.w + sx) * 4, r = img.data[i], g = img.data[i + 1], b = img.data[i + 2];
+    gray[y * W + x] = 0.299 * r + 0.587 * g + 0.114 * b; rgb[o] = r; rgb[o + 1] = g; rgb[o + 2] = b; rgb[o + 3] = 255;
+  }
+  map = {W, H, SW, SH, gray, rgb};
+}
+function boxBlur(src, W, H, r) { // integral image box blur
+  const I = new Float64Array((W + 1) * (H + 1));
+  for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += src[y * W + x]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + row; } }
+  const out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const x0 = Math.max(0, x - r), x1 = Math.min(W, x + r + 1), y0 = Math.max(0, y - r), y1 = Math.min(H, y + r + 1);
+    out[y * W + x] = (I[y1 * (W + 1) + x1] - I[y0 * (W + 1) + x1] - I[y1 * (W + 1) + x0] + I[y0 * (W + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+  }
+  return out;
+}
+function detect() {
+  const {W, H, gray} = map, k = +$('sens').value, bg = boxBlur(gray, W, H, 20);
+  mask = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) mask[i] = gray[i] < bg[i] * (1 - k) && gray[i] < 170 ? 1 : 0;
+  // connected components (8-neighbour)
+  comp = new Int32Array(W * H).fill(-1); const sizes = []; const st = [];
+  for (let i = 0; i < W * H; i++) if (mask[i] && comp[i] < 0) {
+    const id = sizes.length; let n = 0; st.push(i); comp[i] = id;
+    while (st.length) { const p = st.pop(); n++; const x = p % W, y = (p / W) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const q = ny * W + nx; if (mask[q] && comp[q] < 0) { comp[q] = id; st.push(q); } } }
+    sizes.push(n);
+  }
+  if (chosenComp < 0 || chosenComp >= sizes.length) chosenComp = sizes.length ? sizes.indexOf(Math.max(...sizes)) : -1;
+  trace(sizes);
+}
+function trace(sizes) {
+  const {W, H} = map; track = null;
+  if (chosenComp < 0) return showTrace('No dark line found. Move the slider right, or retake the photo with better light.', false);
+  const sk = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) sk[i] = comp[i] === chosenComp ? 1 : 0;
+  const area = sizes[chosenComp];
+  zhangSuen(sk, W, H);
+  prune(sk, W, H, 12);
+  let len = 0; for (let i = 0; i < W * H; i++) len += sk[i];
+  if (len < 60) return showTrace('That shape is too small to be a track. Tap on the racing line, or adjust the slider.', false);
+  const widthMm = area / len * PX * 1000;
+  // ---- walk the skeleton into an ordered path ----
+  const nb = i => { const x = i % W, y = (i / W) | 0, r = []; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < W && ny < H && sk[ny * W + nx]) r.push(ny * W + nx); } return r; };
+  let start = -1; for (let i = 0; i < W * H && start < 0; i++) if (sk[i] && nb(i).length === 1) start = i;   // open end
+  const closed = start < 0; if (closed) for (let i = 0; i < W * H && start < 0; i++) if (sk[i] && nb(i).length === 2) start = i;
+  const seen = new Uint8Array(W * H), path = [start]; seen[start] = 1;
+  let cur = start, guard = 0;
+  while (guard++ < len * 2) {
+    const c = nb(cur).filter(q => !seen[q] || (nb(q).length > 2 && path.length > 20 && q !== path[path.length - 2]));
+    if (!c.length) break;
+    let nxt = c[0];
+    if (c.length > 1 && path.length > 6) { // keep going as straight as possible
+      const a = path[path.length - 6], dxa = cur % W - a % W, dya = ((cur / W) | 0) - ((a / W) | 0);
+      let bestS = -9; for (const q of c) { const dx = q % W - cur % W, dy = ((q / W) | 0) - ((cur / W) | 0), s = (dx * dxa + dy * dya) / (Math.hypot(dx, dy) * Math.hypot(dxa, dya) || 1); if (s > bestS) { bestS = s; nxt = q; } }
+    }
+    if (closed && path.length > 30 && nb(cur).includes(start) && nxt !== start && seen[nxt]) break;
+    seen[nxt] = 1; path.push(nxt); cur = nxt;
+    if (closed && path.length > 30 && nb(cur).includes(start)) break;
+  }
+  if (path.length < len * 0.6) return showTrace('The line has breaks or crossings I could not follow. Tap the racing line or adjust the slider.', false);
+  // ---- smooth, resample to 2 mm, convert to metres ----
+  let P = path.map(i => [(i % W) * PX + PX / 2, map.SH - (((i / W) | 0) * PX + PX / 2)]);
+  const isClosed = Math.hypot(P[0][0] - P[P.length - 1][0], P[0][1] - P[P.length - 1][1]) < 0.06;
+  for (let pass = 0; pass < 3; pass++) P = P.map((p, i) => { let sx = 0, sy = 0, n = 0; for (let k = -4; k <= 4; k++) { let j = i + k; if (isClosed) j = (j + P.length) % P.length; else if (j < 0 || j >= P.length) continue; sx += P[j][0]; sy += P[j][1]; n++; } return [sx / n, sy / n]; });
+  const R = [P[0]]; let acc = 0;
+  for (let i = 1; i < P.length; i++) { const L = R[R.length - 1]; const d = Math.hypot(P[i][0] - L[0], P[i][1] - L[1]); if (d >= 0.002) R.push(P[i]); acc += d; }
+  track = buildTrack(R, isClosed);
+  // make the robot drive the way most curves suggest is natural: start on the longest straight
+  showTrace(`✓ Found a ${isClosed ? 'closed loop' : 'start-to-finish'} track, ${track.len.toFixed(2)} m long, line about ${Math.round(widthMm)} mm wide.` + (widthMm > 45 ? ' (Looks thick: check it is not picking up a shadow.)' : ''), true);
+}
+function zhangSuen(s, W, H) {
+  let changed = true; const del = [];
+  const P = (x, y) => (x >= 0 && y >= 0 && x < W && y < H) ? s[y * W + x] : 0;
+  while (changed) {
+    changed = false;
+    for (let step = 0; step < 2; step++) {
+      del.length = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        if (!s[y * W + x]) continue;
+        const p2 = P(x, y - 1), p3 = P(x + 1, y - 1), p4 = P(x + 1, y), p5 = P(x + 1, y + 1), p6 = P(x, y + 1), p7 = P(x - 1, y + 1), p8 = P(x - 1, y), p9 = P(x - 1, y - 1);
+        const B = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9; if (B < 2 || B > 6) continue;
+        const seq = [p2, p3, p4, p5, p6, p7, p8, p9, p2]; let A = 0; for (let k = 0; k < 8; k++) if (!seq[k] && seq[k + 1]) A++;
+        if (A !== 1) continue;
+        if (step === 0 ? (p2 * p4 * p6 === 0 && p4 * p6 * p8 === 0) : (p2 * p4 * p8 === 0 && p2 * p6 * p8 === 0)) del.push(y * W + x);
+      }
+      if (del.length) { changed = true; for (const i of del) s[i] = 0; }
+    }
+  }
+}
+function prune(s, W, H, n) { // remove short spurs (start/finish marks, noise)
+  const count = i => { const x = i % W, y = (i / W) | 0; let c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < W && ny < H && s[ny * W + nx]) c++; } return c; };
+  // find spur ends and walk back until a junction; delete if short
+  for (let i = 0; i < W * H; i++) if (s[i] && count(i) === 1) {
+    const walk = [i]; let cur = i, prev = -1;
+    while (walk.length <= n) {
+      const x = cur % W, y = (cur / W) | 0; const nbs = [];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const nx = x + dx, ny = y + dy, q = ny * W + nx; if (nx >= 0 && ny >= 0 && nx < W && ny < H && s[q] && q !== prev && !walk.includes(q)) nbs.push(q); }
+      if (nbs.length !== 1) break;
+      if (count(nbs[0]) > 2) { walk.forEach(q => s[q] = 0); break; } // reached a junction: it's a spur
+      prev = cur; cur = nbs[0]; walk.push(cur);
+    }
+  }
+}
+const cvT = $('cvTrack'), gT = cvT.getContext('2d');
+function drawMap(g, cv, opts = {}) {
+  const {W, H, rgb} = map; cv.width = W; cv.height = H;
+  const id = new ImageData(new Uint8ClampedArray(rgb), W, H);
+  if (opts.mask && mask) for (let i = 0; i < W * H; i++) if (mask[i]) { const o = i * 4; if (comp[i] === chosenComp) { id.data[o] = 60; id.data[o + 1] = 60; id.data[o + 2] = 200; } else { id.data[o] = 200; id.data[o + 1] = 90; id.data[o + 2] = 90; } }
+  g.putImageData(id, 0, 0);
+  if (opts.dim) { g.fillStyle = 'rgba(10,10,11,.45)'; g.fillRect(0, 0, W, H); }
+  if (track) {
+    g.beginPath(); track.pts.forEach((p, i) => { const x = p[0] / PX, y = (map.SH - p[1]) / PX; i ? g.lineTo(x, y) : g.moveTo(x, y); }); if (track.closed) g.closePath();
+    g.strokeStyle = '#D4AF6A'; g.lineWidth = 2.5; g.stroke();
+    const a = track.pts[0], b = track.pts[12]; g.fillStyle = '#5FBF8A'; g.beginPath(); g.arc(a[0] / PX, (map.SH - a[1]) / PX, 6, 0, 7); g.fill();
+    // direction arrow
+    const ang = Math.atan2(-(b[1] - a[1]), b[0] - a[0]), ax = a[0] / PX + Math.cos(ang) * 22, ay = (map.SH - a[1]) / PX + Math.sin(ang) * 22;
+    g.beginPath(); g.moveTo(ax + Math.cos(ang) * 10, ay + Math.sin(ang) * 10); g.lineTo(ax + Math.cos(ang + 2.5) * 10, ay + Math.sin(ang + 2.5) * 10); g.lineTo(ax + Math.cos(ang - 2.5) * 10, ay + Math.sin(ang - 2.5) * 10); g.closePath(); g.fill();
+  }
+}
+function showTrace(msg, ok) {
+  drawMap(gT, cvT, {mask: true});
+  $('traceMsg').textContent = msg; $('traceMsg').className = 'msg ' + (ok ? 'ok' : 'bad');
+  $('c4').classList.toggle('hide', !ok); $('c5').classList.add('hide');
+}
+cvT.addEventListener('pointerdown', e => { // tap to choose the racing line
+  if (!map) return; const b = cvT.getBoundingClientRect(), x = Math.round((e.clientX - b.left) / b.width * map.W), y = Math.round((e.clientY - b.top) / b.height * map.H);
+  for (let r = 0; r < 12; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= map.W || ny >= map.H) continue; const c = comp[ny * map.W + nx]; if (c >= 0) { chosenComp = c; detect(); return; } }
+});
+$('sens').oninput = () => { chosenComp = -1; detect(); };
+$('rev').onclick = () => { if (!track) return; track = buildTrack(track.pts.slice().reverse(), track.closed); drawMap(gT, cvT, {mask: true}); $('c5').classList.add('hide'); };
+
+// ======================= SIMULATOR (mirrors pitcrew_racer_nano.ino) =======================
+function buildTrack(pts, closed) {
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return {pts, cum, closed, NP: pts.length, len: cum[cum.length - 1]};
+}
+function nearest(T, x, y, hint, win) {
+  let bd = 1e9, bi = hint; const n = T.NP;
+  for (let k = -win; k <= win; k++) {
+    let i = hint + k; if (T.closed) i = ((i % n) + n) % n; else if (i < 0 || i >= n) continue;
+    const p = T.pts[i], d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < bd) { bd = d; bi = i; }
+  }
+  return {i: bi, d: Math.sqrt(bd)};
+}
+const ROBOT = {wheelbase: 0.085, pitch: 0.0095, tau: 0.045, deadband: 18, maxRev: 120, accel: 4, dAlpha: 0.6, gapMs: 120, lostMs: 1200};
+function simulate(T, P, env, record) {
+  const {top, grip, ahead} = env, h = 0.001, ctl = 0.002, ahIdx = Math.round(ahead / 0.002);
+  const a = T.pts[0], b = T.pts[Math.min(10, T.NP - 1)];
+  const R = {x: a[0], y: a[1], th: Math.atan2(b[1] - a[1], b[0] - a[0]), vl: 0, vr: 0, idx: 0, prog: 0, cmdL: 0, cmdR: 0};
+  let curBase = 0, dFilt = 0, lastErr = 0, straight = 0, lost = 0, lostT = 0, ctlT = 0, t = 0, maxDev = 0, maxErr = 0;
+  const tMax = T.len / 0.15 + 3, goal = T.NP - (T.closed ? 0 : 8), rec = record ? [] : null;
+  const clampOut = v => { v = v > 0.5 ? v + ROBOT.deadband : v < -0.5 ? v - ROBOT.deadband : 0; v = Math.max(-ROBOT.maxRev, Math.min(255, v)); return v > 0 ? Math.max(0, v - ROBOT.deadband) : v < 0 ? Math.min(0, v + ROBOT.deadband) : 0; };
+  while (t < tMax) {
+    ctlT += h;
+    if (ctlT >= ctl) { // ---- controller, 500 Hz ----
+      ctlT -= ctl;
+      let sum = 0, w = 0, seen = 0;
+      for (let s = 0; s < 8; s++) {
+        const lat = (3.5 - s) * ROBOT.pitch;
+        const sx = R.x + Math.cos(R.th) * ahead - Math.sin(R.th) * lat, sy = R.y + Math.sin(R.th) * ahead + Math.cos(R.th) * lat;
+        const d = nearest(T, sx, sy, R.idx + ahIdx, 70).d;
+        const v = d <= 0.011 ? 1000 : d >= 0.0155 ? 0 : 1000 * (0.0155 - d) / 0.0045;
+        if (v > 250) seen++; if (v > 50) { sum += v * s * 1000; w += v; }
+      }
+      if (!seen) {
+        if (!lost) { lost = 1; lostT = 0; } lostT += ctl * 1000;
+        if (lostT > ROBOT.lostMs) return {ok: false, why: 'lost', prog: R.prog / goal, t};
+        if (lostT < ROBOT.gapMs) { R.cmdL = R.cmdR = clampOut(curBase); }
+        else { const s = 110; if (lastErr > 0) { R.cmdL = clampOut(s); R.cmdR = clampOut(-s * 0.4); } else { R.cmdL = clampOut(-s * 0.4); R.cmdR = clampOut(s); } }
+      } else {
+        lost = 0;
+        const err = sum / w - 3500, d = err - lastErr; dFilt += ROBOT.dAlpha * (d - dFilt); lastErr = err;
+        const corr = P.kp * err + P.kd * dFilt, ae = Math.abs(err);
+        straight = ae < 500 ? Math.min(straight + 1, 1000) : 0;
+        const target = P.base - P.curve * ae / 3500 + (straight > 60 ? P.boost : 0);
+        curBase = target > curBase ? Math.min(target, curBase + ROBOT.accel) : Math.max(target, curBase - ROBOT.accel * 4);
+        R.cmdL = clampOut(curBase + corr); R.cmdR = clampOut(curBase - corr);
+        if (ae > maxErr) maxErr = ae;
+      }
+    }
+    // ---- physics, 1 kHz ----
+    const k = Math.min(1, h / ROBOT.tau);
+    R.vl += (R.cmdL / 255 * top - R.vl) * k; R.vr += (R.cmdR / 255 * top - R.vr) * k;
+    const v = (R.vl + R.vr) / 2; let wv = (R.vr - R.vl) / ROBOT.wheelbase, slip = 0;
+    if (Math.abs(v * wv) > grip) { const wMax = grip / Math.max(0.05, Math.abs(v)); slip = (Math.abs(wv) - wMax) * Math.sign(wv); wv = Math.sign(wv) * wMax; }
+    R.th += wv * h;
+    R.x += (Math.cos(R.th) * v - Math.sin(R.th) * slip * 0.004 * v) * h;
+    R.y += (Math.sin(R.th) * v + Math.cos(R.th) * slip * 0.004 * v) * h;
+    const nb = nearest(T, R.x, R.y, R.idx, 40);
+    let di = nb.i - R.idx; if (T.closed) { if (di < -T.NP / 2) di += T.NP; if (di > T.NP / 2) di -= T.NP; }
+    R.idx = nb.i; R.prog += di; t += h;
+    if (nb.d > maxDev) maxDev = nb.d;
+    if (rec && Math.round(t * 1000) % 10 === 0) rec.push([R.x, R.y, R.th, v]);
+    if (nb.d > 0.06) return {ok: false, why: 'off', prog: R.prog / goal, t, rec};
+    if (R.prog >= goal) return {ok: true, t, maxDev, maxErr, rec};
+  }
+  return {ok: false, why: 'slow', prog: R.prog / goal, t};
+}
+
+// ======================= AUTO-TUNE =======================
+function envFrom() {
+  const rpm = +$('rpm').value || 1000, wd = (+$('wd').value || 34) / 1000;
+  return {top: rpm / 60 * Math.PI * wd * 0.82, grip: 8, ahead: (+$('sa').value || 106) / 1000};
+}
+function cost(P, env) { // must survive normal AND slippery conditions; score = slower of the two
+  const a = simulate(track, P, env);
+  if (!a.ok) return {c: 1000 + (1 - Math.max(0, a.prog)) * 1000, a};
+  const b = simulate(track, P, {...env, grip: env.grip * 0.8, top: env.top * 1.05});
+  if (!b.ok) return {c: 500 + (1 - Math.max(0, b.prog)) * 500 + a.t, a};
+  const dev = Math.max(a.maxDev, b.maxDev); // stay close to the line: cutting corners is risky on a real track
+  return {c: Math.max(a.t, b.t) + Math.max(0, dev - 0.018) * 40, a, b};
+}
+$('tune').onclick = async () => {
+  if (!track) return;
+  const env = envFrom(), btn = $('tune'); btn.disabled = true; $('bar').classList.remove('hide'); $('c5').classList.add('hide');
+  const setP = (f, txt) => { $('bar').firstChild.style.width = (f * 100).toFixed(1) + '%'; $('prog').textContent = txt; };
+  const yieldUI = () => new Promise(r => setTimeout(r, 0));
+  let bestP = null, bestC = 1e9, bestR = null, n = 0;
+  const tryP = P => { const r = cost(P, env); n++; if (r.c < bestC) { bestC = r.c; bestP = {...P}; bestR = r; } return r.c; };
+  // phase 1: coarse grid
+  const bases = [80, 100, 120, 140, 160, 180, 200, 220, 245], kps = [0.03, 0.05, 0.08, 0.12], kds = [0.3, 0.8, 1.6];
+  const total1 = bases.length * kps.length * kds.length; let i1 = 0;
+  for (const base of bases) for (const kp of kps) for (const kd of kds) {
+    tryP({kp, kd, base, curve: 40, boost: 0}); i1++;
+    if (i1 % 3 === 0) { setP(i1 / total1 * 0.45, `Exploring… ${n} virtual laps, best ${bestC < 100 ? bestC.toFixed(2) + ' s' : 'none finished yet'}`); await yieldUI(); }
+  }
+  if (bestC >= 500) { // nothing finished: try very gentle settings
+    for (const base of [50, 60, 70]) for (const kp of [0.02, 0.04, 0.06]) for (const kd of [0.4, 1.0, 2.0]) tryP({kp, kd, base, curve: 30, boost: 0});
+  }
+  // phase 2: coordinate search with shrinking steps
+  const keys = ['base', 'kp', 'kd', 'curve', 'boost'], lim = {base: [40, 255], kp: [0.005, 0.4], kd: [0, 5], curve: [0, 140], boost: [0, 100]};
+  let step = {base: 16, kp: 0.016, kd: 0.3, curve: 16, boost: 16}, round = 0;
+  for (let level = 0; level < 3; level++) {
+    let improved = true, guard = 0;
+    while (improved && guard++ < 5) {
+      improved = false;
+      for (const k of keys) for (const dir of [1, -1]) {
+        const P = {...bestP}; P[k] = Math.max(lim[k][0], Math.min(lim[k][1], +(P[k] + dir * step[k]).toFixed(4)));
+        const before = bestC; tryP(P); if (bestC < before - 1e-4) improved = true;
+        round++; setP(0.45 + Math.min(0.55, round / 150 * 0.55), `Refining… ${n} virtual laps, best ${bestC < 100 ? bestC.toFixed(2) + ' s' : 'none finished yet'}`);
+        await yieldUI();
+      }
+    }
+    for (const k of keys) step[k] /= 2;
+  }
+  setP(1, `Done: ${n} virtual laps.`); btn.disabled = false;
+  best = {P: bestP, c: bestC, r: bestR, env};
+  showResult();
+};
+function round(P) { return {kp: +P.kp.toFixed(3), kd: +P.kd.toFixed(2), base: Math.round(P.base), curve: Math.round(P.curve), boost: Math.round(P.boost)}; }
+function showResult() {
+  const {P, r, env} = best, R = round(P), ok = best.c < 100;
+  $('c5').classList.remove('hide'); $('c5').scrollIntoView({behavior: 'smooth'});
+  const lap = ok ? r.a.t.toFixed(2) + ' s' : '—';
+  const st = [['Lap time', lap], ['kp', R.kp], ['kd', R.kd], ['base', R.base], ['curve', R.curve], ['boost', R.boost], ['Top speed', (env.top).toFixed(2) + ' m/s'], ['Max off-line', ok ? Math.round(r.a.maxDev * 1000) + ' mm' : '—']];
+  $('stats').innerHTML = st.map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+  $('cmds').textContent = ok ? `set kp ${R.kp}\nset kd ${R.kd}\nset ki 0\nset base ${R.base}\nset curve ${R.curve}\nset boost ${R.boost}\nsave`
+    : 'No setting finished this track safely.\nCheck the traced line, or the motor RPM / wheel size.\nVery tight corners may need a slower base.';
+  replay();
+}
+let anim = null;
+function replay() {
+  if (!best) return; cancelAnimationFrame(anim);
+  const run = simulate(track, best.P, best.env, true), rec = run.rec || [], cv = $('cvRun'), g = cv.getContext('2d');
+  let i = 0; const vmax = Math.max(...rec.map(r => r[3]), 0.1);
+  const step = () => {
+    drawMap(g, cv, {dim: true});
+    for (let j = 1; j < i && j < rec.length; j++) { const a = rec[j - 1], b = rec[j], f = b[3] / vmax; g.strokeStyle = `hsl(${120 * f},80%,55%)`; g.lineWidth = 4; g.beginPath(); g.moveTo(a[0] / PX, (map.SH - a[1]) / PX); g.lineTo(b[0] / PX, (map.SH - b[1]) / PX); g.stroke(); }
+    const r = rec[Math.min(i, rec.length - 1)];
+    if (r) { const x = r[0] / PX, y = (map.SH - r[1]) / PX, a = -r[2]; g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = '#F5F1E8'; g.fillRect(-14, -11, 30, 22); g.fillStyle = '#D4AF6A'; g.fillRect(16, -10, 10, 20); g.restore(); }
+    g.fillStyle = '#F5F1E8'; g.font = 'bold 18px system-ui'; g.fillText(`${(Math.min(i, rec.length) * 0.01).toFixed(2)} s   green = fast, red = slow`, 12, 26);
+    i += 2; if (i < rec.length + 2) anim = requestAnimationFrame(step);
+  };
+  step();
+}
+$('replay').onclick = replay;
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('cmds').textContent); $('copy').textContent = 'Copied ✓'; setTimeout(() => $('copy').textContent = 'Copy for Serial Monitor', 1500); } catch { $('copy').textContent = 'Select the text below'; } };
+
+// ======================= demo photo (a tilted snapshot of a practice track) =======================
+let demoCorners = [];
+function demoPhoto() {
+  const c = document.createElement('canvas'); c.width = 1400; c.height = 1000; const g = c.getContext('2d');
+  g.fillStyle = '#6b5a45'; g.fillRect(0, 0, c.width, c.height);              // floor
+  const Q = [[180, 170], [1250, 120], [1320, 820], [110, 880]];             // sheet seen at an angle
+  demoCorners = Q.map(p => [p[0], p[1]]);
+  g.fillStyle = '#f2f0ea'; g.beginPath(); Q.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); g.fill();
+  const h = homography([[0, 0], [2.4, 0], [2.4, 1.2], [0, 1.2]], [Q[0], Q[1], Q[2], Q[3]]);
+  const T = (x, y) => { const d = h[6] * x + h[7] * y + 1; return [(h[0] * x + h[1] * y + h[2]) / d, (h[3] * x + h[4] * y + h[5]) / d]; };
+  // rounded-rectangle loop with an S-bend
+  const pts = []; const add = (x, y) => pts.push(T(x, y));
+  for (let t = 0; t <= 1; t += 0.01) add(0.45 + 1.5 * t, 0.22);
+  for (let a = -Math.PI / 2; a <= Math.PI / 2; a += 0.05) add(1.95 + 0.25 * Math.cos(a), 0.47 + 0.25 * Math.sin(a));
+  for (let t = 0; t <= 1; t += 0.01) add(1.95 - 0.35 * t, 0.72);
+  for (let t = 0; t <= 1; t += 0.01) add(1.6 - 0.6 * t, 0.72 + 0.12 * Math.sin(t * Math.PI * 2));
+  for (let t = 0; t <= 1; t += 0.01) add(1.0 - 0.55 * t, 0.72 + 0.25 * t * t);
+  for (let a = Math.PI / 2; a <= Math.PI * 1.5; a += 0.05) add(0.45 + 0.375 * Math.cos(a), 0.595 + 0.375 * Math.sin(a));
+  g.strokeStyle = '#151515'; g.lineWidth = 11; g.lineJoin = g.lineCap = 'round'; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); g.stroke();
+  // start bar + a soft shadow to make it realistic
+  const s1 = T(0.6, 0.17), s2 = T(0.6, 0.27); g.lineWidth = 6; g.beginPath(); g.moveTo(...s1); g.lineTo(...s2); g.stroke();
+  const gr = g.createRadialGradient(900, 500, 50, 900, 500, 900); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.25)'); g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.9);
+}
+})();
+</script>
+</body>
+</html>
